@@ -251,7 +251,7 @@ function stageIndex(st, running){
 }
 
 /* ───────────── router ───────────── */
-let pollTimer = null;
+let pollTimer = null, pollGen = 0;
 window.addEventListener("hashchange", route);
 $("#back").onclick = () => history.length > 1 ? history.back() : (location.hash = "#/");
 $("#gear").onclick = () => location.hash = "#/setup";
@@ -261,7 +261,7 @@ function setBar(title, back){ $("#title").textContent = title; $("#back").hidden
 function dock(html){ const d = $("#dock"); if (!html){ d.hidden = true; return } d.hidden = false; $("#dockin").innerHTML = html }
 
 async function route(){
-  clearInterval(pollTimer); dock(null);
+  clearInterval(pollTimer); pollGen++; dock(null);
   if (!api && !location.hash.startsWith("#/setup")) { location.hash = "#/setup"; return }
   const parts = location.hash.replace(/^#\/?/, "").split("/");
   try {
@@ -343,11 +343,16 @@ const J = {};   // current job state
 async function loadJob(n, bust){
   const ref = await api.head(n).catch(() => null);
   if (ref) bust = ref;                       // files and previews keyed by commit: new render → new key
-  const [issue, comments, runs, sb, st, pub, yt] = await Promise.all([
+  // same commit as last time → its files cannot have changed; skip ~12 API calls per refresh
+  const same = ref && J.n === n && J.bust === ref && J.files;
+  const [issue, comments, runs, files] = await Promise.all([
     api.issue(n), api.comments(n), api.runs().catch(() => []),
-    api.file(n, "storyboard.json", "json", ref), api.file(n, "state.json", "json", ref),
-    api.file(n, "publish.json", "json", ref), api.file(n, "youtube.json", "json", ref)]);
-  const recs = sb ? await Promise.all(sb.scenes.map(s => api.file(n, `images/${String(s.scene).padStart(2,"0")}.json`, "json", ref))) : [];
+    same ? J.files : Promise.all(["storyboard.json", "state.json", "publish.json", "youtube.json"]
+                                   .map(p => api.file(n, p, "json", ref)))]);
+  const [sb, st, pub, yt] = files;
+  const recs = same ? J.recs
+    : sb ? await Promise.all(sb.scenes.map(s => api.file(n, `images/${String(s.scene).padStart(2,"0")}.json`, "json", ref))) : [];
+  J.files = ref ? files : null;
   const marks = comments.map(c => ({c, m: marker(c.body)})).filter(x => x.m);
   const last = marks[marks.length - 1]?.m || null;
   const userCmds = comments.filter(c => c.body.trim().startsWith("/"));
@@ -381,7 +386,15 @@ function userBusy(){
 let renderDue = false;
 function startPoll(){
   clearInterval(pollTimer);
-  pollTimer = setInterval(async () => {
+  // every 15 s while a job runs, every 60 s otherwise (all of the user's tokens share 5,000 calls/hour)
+  const gen = ++pollGen;                     // a newer startPoll/route ends this chain
+  const tick = async () => {
+    if (gen !== pollGen) return;
+    try { await step() } catch(e){ /* keep polling; the next tick retries */ }
+    if (gen === pollGen && location.hash.split("/")[1] === "job") pollTimer = setTimeout(tick, J.running ? 15000 : 60000);
+  };
+  pollTimer = setTimeout(tick, 15000);
+  async function step(){
     const wasRunning = J.running, before = jobSig(), oldRef = J.bust;
     await loadJob(J.n, J.bust);
     if (J.bust !== oldRef)                       // new commit: old preview blobs are no longer needed
@@ -389,7 +402,7 @@ function startPoll(){
     if (wasRunning && !J.running) toast(J.last?.s === "failed" ? "작업이 실패했습니다" : "작업이 끝났습니다");
     if (jobSig() !== before) renderDue = true;
     if (renderDue && !userBusy()){ renderDue = false; renderJob() }
-  }, 15000);
+  }
 }
 
 let currentTab = "auto";
