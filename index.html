@@ -166,7 +166,13 @@ class GitHubAPI {
   async req(method, path, body){
     const r = await fetch(this.base + path, {method, headers:this.h(body ? {"Content-Type":"application/json"} : {}),
                                               body: body ? JSON.stringify(body) : undefined, cache:"no-store"});
-    if (!r.ok) throw new Error(`${r.status} ${method} ${path.split("?")[0]}: ${(await r.text()).slice(0,160)}`);
+    if (!r.ok){
+      if ((r.status === 403 || r.status === 429) && r.headers.get("x-ratelimit-remaining") === "0"){
+        const at = new Date(1000 * +r.headers.get("x-ratelimit-reset"));
+        throw new Error(`GitHub 사용 한도(시간당 5,000회)를 다 썼습니다. ${at.toLocaleTimeString("ko-KR", {hour:"2-digit", minute:"2-digit"})} 이후 새로고침하세요. 영상 제작은 계속 진행됩니다.`);
+      }
+      throw new Error(`${r.status} ${method} ${path.split("?")[0]}: ${(await r.text()).slice(0,160)}`);
+    }
     return r.status === 204 ? null : r.json();
   }
   issues(){ return this.req("GET", `/repos/${this.repo}/issues?state=all&per_page=40&sort=updated`) }
@@ -265,10 +271,11 @@ async function route(){
   if (!api && !location.hash.startsWith("#/setup")) { location.hash = "#/setup"; return }
   const parts = location.hash.replace(/^#\/?/, "").split("/");
   try {
-    if (parts[0] === "setup") return viewSetup();
-    if (parts[0] === "new") return viewNew();
-    if (parts[0] === "job") return viewJob(+parts[1], parts[2] || "auto");
-    return viewHome();
+    // await, so a failed load shows the error below instead of spinning forever
+    if (parts[0] === "setup") return await viewSetup();
+    if (parts[0] === "new") return await viewNew();
+    if (parts[0] === "job") return await viewJob(+parts[1], parts[2] || "auto");
+    return await viewHome();
   } catch(e){ app.innerHTML = `<div class="status fail"><b>불러오지 못했습니다</b><div class="err">${esc(e.message)}</div>
     <p class="small dim">토큰 권한(Contents·Issues 읽기/쓰기, Actions 읽기)과 저장소 이름을 확인하세요.</p>
     <a class="btn" href="#/setup">연결 설정 열기</a></div>` }
