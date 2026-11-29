@@ -176,8 +176,15 @@ class GitHubAPI {
   createIssue(title, body){ return this.req("POST", `/repos/${this.repo}/issues`, {title, body}) }
   comment(n, body){ return this.req("POST", `/repos/${this.repo}/issues/${n}/comments`, {body}) }
   close(n){ return this.req("PATCH", `/repos/${this.repo}/issues/${n}`, {state:"closed"}) }
-  async file(n, path, as="json"){
-    const r = await fetch(`${this.base}/repos/${this.repo}/contents/${path}?ref=work/issue-${n}`,
+  // the work branch's head commit; files are then read at that exact commit so a
+  // just-pushed render is never mixed with a stale one
+  async head(n){
+    const r = await fetch(`${this.base}/repos/${this.repo}/commits/work/issue-${n}`,
+                          {headers:this.h({Accept:"application/vnd.github.sha"}), cache:"no-store"});
+    return r.ok ? (await r.text()).trim() : null;
+  }
+  async file(n, path, as="json", ref){
+    const r = await fetch(`${this.base}/repos/${this.repo}/contents/${path}?ref=${ref || `work/issue-${n}`}`,
                           {headers:this.h({Accept:"application/vnd.github.raw"}), cache:"no-store"});
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`${r.status} ${path}`);
@@ -202,6 +209,7 @@ class MockAPI {
   async comment(n, body){ this.posted.push({n, body, t:Date.now()}); this.persist(); return {id:Date.now()} }
   async close(){ return null }
   persist(){ sessionStorage.setItem("mockposts", JSON.stringify(this.posted)) }
+  async head(){ return null }
   async file(n, path, as="json"){ const r = await fetch(`mock/issue-${n}/${path}`, {cache:"no-store"});
     if (!r.ok) return null; return as === "json" ? r.json() : r.blob() }
   async check(){ return true }
@@ -221,7 +229,8 @@ const blobCache = new Map();
 async function blobURL(n, path, bust){
   const key = `${n}:${path}:${bust || ""}`;
   if (blobCache.has(key)) return blobCache.get(key);
-  const p = api.file(n, path, "blob").then(b => b ? URL.createObjectURL(b) : null).catch(() => null);
+  const ref = typeof bust === "string" ? bust : undefined;      // bust = commit sha when known
+  const p = api.file(n, path, "blob", ref).then(b => b ? URL.createObjectURL(b) : null).catch(() => null);
   blobCache.set(key, p); return p;
 }
 function marker(body){ const m = /<!-- studio:(\{.*?\}) -->/s.exec(body || ""); try { return m ? JSON.parse(m[1]) : null } catch { return null } }
@@ -332,10 +341,13 @@ function viewNew(){
 /* ───────────── job ───────────── */
 const J = {};   // current job state
 async function loadJob(n, bust){
+  const ref = await api.head(n).catch(() => null);
+  if (ref) bust = ref;                       // files and previews keyed by commit: new render → new key
   const [issue, comments, runs, sb, st, pub, yt] = await Promise.all([
     api.issue(n), api.comments(n), api.runs().catch(() => []),
-    api.file(n, "storyboard.json"), api.file(n, "state.json"), api.file(n, "publish.json"), api.file(n, "youtube.json")]);
-  const recs = sb ? await Promise.all(sb.scenes.map(s => api.file(n, `images/${String(s.scene).padStart(2,"0")}.json`))) : [];
+    api.file(n, "storyboard.json", "json", ref), api.file(n, "state.json", "json", ref),
+    api.file(n, "publish.json", "json", ref), api.file(n, "youtube.json", "json", ref)]);
+  const recs = sb ? await Promise.all(sb.scenes.map(s => api.file(n, `images/${String(s.scene).padStart(2,"0")}.json`, "json", ref))) : [];
   const marks = comments.map(c => ({c, m: marker(c.body)})).filter(x => x.m);
   const last = marks[marks.length - 1]?.m || null;
   const userCmds = comments.filter(c => c.body.trim().startsWith("/"));
@@ -349,25 +361,41 @@ async function loadJob(n, bust){
 }
 
 async function send(cmd, label){
-  try { await api.comment(J.n, cmd); toast(label || "요청했습니다"); J.pending = true; J.running = true; renderJob(); startPoll() }
+  try { await api.comment(J.n, cmd); toast(label || "요청했습니다"); J.pending = true; J.running = true;
+        app.querySelectorAll("textarea, input[type=text]").forEach(e => e.value = ""); drafts = {};   // sent: drop the typed text
+        renderJob(); startPoll() }
   catch(e){ toast("전송 실패: " + e.message.slice(0, 60)) }
 }
 
+// what the job screen shows; the 15 s poll re-renders only when this changes
+function jobSig(){ return JSON.stringify([J.bust, J.running, J.pending, J.last, J.st?.stage, J.comments?.length]) }
+
+// don't rebuild the screen under the user's hands (typing, or watching the preview)
+function userBusy(){
+  const a = document.activeElement;
+  if (a && app.contains(a) && /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)) return true;
+  const v = $("#vid");
+  return !!(v && !v.paused && !v.ended);
+}
+
+let renderDue = false;
 function startPoll(){
   clearInterval(pollTimer);
   pollTimer = setInterval(async () => {
-    const wasRunning = J.running;
+    const wasRunning = J.running, before = jobSig(), oldRef = J.bust;
     await loadJob(J.n, J.bust);
-    if (wasRunning && !J.running){ J.bust = Date.now(); blobCache.clear(); await loadJob(J.n, J.bust);
-      toast(J.last?.s === "failed" ? "작업이 실패했습니다" : "작업이 끝났습니다") }
-    renderJob();
+    if (J.bust !== oldRef)                       // new commit: old preview blobs are no longer needed
+      for (const [k, p] of blobCache) if (!k.endsWith(":" + J.bust)) { p.then(u => u && URL.revokeObjectURL(u)); blobCache.delete(k) }
+    if (wasRunning && !J.running) toast(J.last?.s === "failed" ? "작업이 실패했습니다" : "작업이 끝났습니다");
+    if (jobSig() !== before) renderDue = true;
+    if (renderDue && !userBusy()){ renderDue = false; renderJob() }
   }, 15000);
 }
 
 let currentTab = "auto";
 async function viewJob(n, tab){
   setBar(`#${n}`, true);
-  currentTab = tab;
+  currentTab = tab; drafts = {}; renderDue = false;
   app.innerHTML = `<div class="empty"><span class="spin"></span></div>`;
   await loadJob(n, Date.now());
   renderJob(); startPoll();
@@ -406,8 +434,10 @@ function defaultTab(){
   return "upload";
 }
 
+let drafts = {};   // unsent text in the job screen's boxes, kept across re-renders and tab switches
 function renderJob(){
   if (location.hash.split("/")[1] !== "job") return;
+  app.querySelectorAll("textarea[id], input[type=text][id]").forEach(e => { if (e.value) drafts[e.id] = e.value; else delete drafts[e.id] });
   const tab = currentTab === "auto" ? defaultTab() : currentTab;
   const title = J.sb?.title || topicOf(J.issue);
   setBar(title, true);
@@ -421,6 +451,7 @@ function renderJob(){
   const rt = $("#retry"); if (rt && J.lastCmd) rt.onclick = () => send(J.lastCmd.body, "다시 요청했습니다");
   fillThumbs();
   ({script: tabScript, scenes: tabScenes, video: tabVideo, upload: tabUpload, log: tabLog})[tab]();
+  for (const [id, v] of Object.entries(drafts)){ const e = document.getElementById(id); if (e && app.contains(e) && !e.value) e.value = v }
   primaryDock();
 }
 
