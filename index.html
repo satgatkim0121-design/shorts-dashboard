@@ -53,6 +53,10 @@ p{margin:0 0 10px}
 .job .thumb{width:62px;height:110px;border-radius:var(--r-s);background:var(--panel);flex:none;object-fit:cover}
 .job .t{font-weight:650;line-height:1.35;margin-bottom:4px}
 .job .when{font-size:13px;color:var(--dim)}
+.job > div{flex:1;min-width:0}
+.job .del{align-self:center;flex:none;background:none;border:1px solid var(--line);color:var(--dim);
+  border-radius:var(--r-s);padding:8px 12px;min-height:40px;font:inherit;font-size:13px;cursor:pointer}
+.job .del:active{color:#F2B8B5;border-color:var(--madder)}
 .tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:2px 9px;border-radius:999px;background:var(--panel2);color:var(--dim);margin-top:6px}
 .tag.run{color:var(--ochre)} .tag.fail{color:#F2B8B5} .tag.ok{color:var(--bronze)}
 .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
@@ -182,6 +186,19 @@ class GitHubAPI {
   createIssue(title, body){ return this.req("POST", `/repos/${this.repo}/issues`, {title, body}) }
   comment(n, body){ return this.req("POST", `/repos/${this.repo}/issues/${n}/comments`, {body}) }
   close(n){ return this.req("PATCH", `/repos/${this.repo}/issues/${n}`, {state:"closed"}) }
+  // remove a job from the list: label it "archived" and close it (the issue itself stays as a record)
+  async archive(n){
+    await this.req("POST", `/repos/${this.repo}/issues/${n}/labels`, {labels:["archived"]});
+    await this.close(n);
+  }
+  // delete a job's files: the issue-N release (video, cover) and the work/issue-N branch (images, audio)
+  async deleteFiles(n){
+    const quiet = p => p.catch(e => { if (!/^(404|422) /.test(e.message)) throw e });
+    const rel = await quiet(this.req("GET", `/repos/${this.repo}/releases/tags/issue-${n}`));
+    if (rel) await quiet(this.req("DELETE", `/repos/${this.repo}/releases/${rel.id}`));
+    await quiet(this.req("DELETE", `/repos/${this.repo}/git/refs/tags/issue-${n}`));
+    await quiet(this.req("DELETE", `/repos/${this.repo}/git/refs/heads/work/issue-${n}`));
+  }
   // the work branch's head commit; files are then read at that exact commit so a
   // just-pushed render is never mixed with a stale one
   async head(n){
@@ -214,6 +231,8 @@ class MockAPI {
     this.posted.push({newIssue:i, t:Date.now()}); this.persist(); return i }
   async comment(n, body){ this.posted.push({n, body, t:Date.now()}); this.persist(); return {id:Date.now()} }
   async close(){ return null }
+  async archive(n){ this.posted.push({archived:n, t:Date.now()}); this.persist() }
+  async deleteFiles(n){ this.posted.push({deleted:n, t:Date.now()}); this.persist() }
   persist(){ sessionStorage.setItem("mockposts", JSON.stringify(this.posted)) }
   async head(){ return null }
   async file(n, path, as="json"){ const r = await fetch(`mock/issue-${n}/${path}`, {cache:"no-store"});
@@ -312,14 +331,23 @@ async function viewHome(){
   setBar("쇼츠 편집실", false);
   app.innerHTML = `<a class="btn primary block newbtn" href="#/new">새 영상 만들기</a><div id="list"><div class="empty"><span class="spin"></span></div></div>`;
   const [issues, runs] = await Promise.all([api.issues(), api.runs().catch(() => [])]);
-  const jobs = issues.filter(isJob).filter(i => i.state === "open" || (i.labels||[]).some(l => l.name === "published"));
+  const has = (i, name) => (i.labels || []).some(l => l.name === name);
+  const jobs = issues.filter(isJob).filter(i => !has(i, "archived") && (i.state === "open" || has(i, "published")));
   if (!jobs.length){ $("#list").innerHTML = `<div class="empty">아직 영상이 없습니다.<br>위 버튼으로 첫 주제를 넣어 보세요.</div>`; return }
   $("#list").innerHTML = jobs.map(i => `<a class="job" href="#/job/${i.number}">
      <img class="thumb" data-n="${i.number}" alt="">
      <div><div class="t">${esc(topicOf(i))}</div><div class="when">#${i.number} · ${ago(i.updated_at)}</div>
-     <span class="tag" id="tag-${i.number}"><span class="dot"></span>…</span></div></a>`).join("");
+     <span class="tag" id="tag-${i.number}"><span class="dot"></span>…</span></div>
+     <button class="del" data-del="${i.number}" aria-label="${esc(topicOf(i))} 삭제">삭제</button></a>`).join("");
+  const status = {};
+  app.querySelectorAll("[data-del]").forEach(b => b.onclick = ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const i = jobs.find(j => j.number == b.dataset.del);
+    if (status[i.number]?.running) return toast("작업 중에는 지울 수 없습니다. 끝난 뒤에 지워 주세요.");
+    confirmDelete(i);
+  });
   for (const i of jobs){
-    jobStatus(i, runs).then(s => { const t = $(`#tag-${i.number}`); if (!t) return;
+    jobStatus(i, runs).then(s => { status[i.number] = s; const t = $(`#tag-${i.number}`); if (!t) return;
       t.className = "tag " + (s.running ? "run" : s.label.includes("공개") || s.label.includes("업로드") ? "ok" : "");
       t.innerHTML = `<span class="dot"></span>${s.running ? "작업 중" : s.label}` });
     blobURL(i.number, "cover_small.jpg").then(u => { const im = document.querySelector(`img[data-n="${i.number}"]`); if (u && im) im.src = u });
@@ -617,6 +645,28 @@ function confirmSheet(title, body, okLabel, onOk){
   veil.onclick = e => { if (e.target === veil) veil.remove() };
   veil.querySelector("#yes").onclick = () => { veil.remove(); onOk() };
 }
+function confirmDelete(i){
+  const veil = document.createElement("div"); veil.className = "veil";
+  veil.innerHTML = `<div class="sheet" role="dialog" aria-label="작업 삭제"><h2>이 작업을 지울까요?</h2>
+    <p><b>${esc(topicOf(i))}</b> <span class="dim">#${i.number}</span></p>
+    <p class="dim">목록에서 사라집니다. 유튜브에 올린 영상은 지워지지 않습니다(Studio에서 직접 지우세요).</p>
+    <label class="chk"><input type="checkbox" id="delFiles" checked> 영상·이미지·음성 파일도 삭제 (되돌릴 수 없음)</label>
+    <div class="row"><button class="btn" id="no">취소</button><button class="btn danger" id="yes">삭제</button></div></div>`;
+  document.body.append(veil);
+  const close = () => veil.remove();
+  veil.querySelector("#no").onclick = close;
+  veil.onclick = e => { if (e.target === veil) close() };
+  veil.querySelector("#yes").onclick = async ev => {
+    const files = veil.querySelector("#delFiles").checked;
+    ev.target.disabled = true; ev.target.textContent = "지우는 중…";
+    try {
+      if (files) await api.deleteFiles(i.number);
+      await api.archive(i.number);
+      close(); blobCache.clear(); toast("삭제했습니다"); viewHome();
+    } catch(e){ ev.target.disabled = false; ev.target.textContent = "삭제"; toast("삭제 실패: " + e.message.slice(0, 80)) }
+  };
+}
+
 function confirmUpload(asNew){
   confirmSheet(asNew ? "수정본을 새 영상으로 올릴까요?" : "유튜브에 비공개로 올릴까요?",
     asNew ? "이전에 올린 비공개 영상은 그대로 남습니다. 확인 후 Studio에서 지워 주세요." : "비공개로 올라가고 표지도 함께 등록됩니다. 공개 전환은 따로 합니다.",
