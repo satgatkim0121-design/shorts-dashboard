@@ -587,8 +587,11 @@ function tabUpload(){
     <h3>태그</h3><p class="small">${esc((p.tags || []).join(", "))}</p>
     <p class="small dim">AI 합성 콘텐츠 표시: ${p.containsSyntheticMedia ? "켜짐 (AI 재현 장면 포함)" : "꺼짐"}</p>
     ${J.yt?.video_id ? `<h3>유튜브</h3><p>${J.yt.privacy === "public" ? "공개됨" : "비공개로 업로드됨"} · 표지 ${esc(J.yt.thumbnail || "")}</p>
-      <p><a href="https://studio.youtube.com/video/${esc(J.yt.video_id)}/edit" target="_blank" rel="noopener">YouTube Studio에서 열기</a></p>` : ""}
+      <p><a href="https://studio.youtube.com/video/${esc(J.yt.video_id)}/edit" target="_blank" rel="noopener">YouTube Studio에서 열기</a></p>
+      <button class="btn block" id="tBtn" ${J.running ? "disabled" : ""}>유튜브 표지 다시 등록</button>
+      <p class="small dim">홈·Shorts 목록에 표지 대신 영상 속 장면이 보이면 누르세요. 영상은 다시 올리지 않습니다.</p>` : ""}
     <p class="small dim">제목·설명을 바꾸려면 대본 탭에서 수정 요청에 함께 적어 주세요.</p>`;
+  const t = $("#tBtn"); if (t) t.onclick = () => send("/thumb", "표지 다시 등록을 요청했습니다");
 }
 
 function tabLog(){
