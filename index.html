@@ -359,8 +359,8 @@ async function viewHome(){
 function viewNew(){
   setBar("새 영상", true);
   app.innerHTML = `<h2>무엇을 다룰까요?</h2>
-  <div class="field"><span>주제 (영어 또는 한국어)</span><input type="text" id="topic" placeholder="예) 명량해전 1597 / Gutenberg and the Mainz press"></div>
-  <div class="field"><span>메모 (선택)</span><textarea id="notes" placeholder="이 인물로 하고 싶은 이야기(예: 황제를 꿈꿨던 일본의 자수성가 영웅), 꼭 넣을 사실, 피할 표현"></textarea></div>
+  <div class="field"><span>주제 (영어 또는 한국어)</span><input type="text" id="topic" placeholder="예) 뉴턴 / 3 Kings Who Died Poor (목록형)"></div>
+  <div class="field"><span>메모 (선택)</span><textarea id="notes" placeholder="비우면 AI가 놀라운 사실 하나를 고릅니다. 원하는 각도가 있으면 적기(예: 뉴턴이 주식 버블로 큰돈을 잃은 일), 꼭 넣을 사실, 피할 표현"></textarea></div>
   <p class="small dim">만들면 조사·대본·장면 설계가 시작되고, 2~4분 뒤 대본을 검토할 수 있습니다.</p>`;
   dock(`<button class="btn primary" id="go">대본 만들기 시작</button>`);
   $("#go").onclick = async (ev) => {
@@ -527,9 +527,12 @@ function tabScript(){
   if (!sb){ el.innerHTML = `<div class="empty">대본이 준비되면 여기에 나타납니다.</div>`; return }
   const facts = (sb.key_facts || []).map(k => `<div class="fact"><span class="w">${esc(k.when)}</span>${esc(k.fact)}
       <div class="small dim">${k.said_in_scene ? `장면 ${k.said_in_scene}에서 말함` : "⚠ 내레이션에 없음"}</div></div>`).join("");
-  const th = sb.thesis || {};
-  el.innerHTML = `${th.epithet ? `<h3>이 영상의 주제</h3><div class="fact"><b>${esc(th.epithet)}</b>
-      <div>${esc(th.one_line_ko || th.one_line || "")}</div></div>` : ""}
+  const an = sb.angle || {}, th = sb.thesis || {};
+  const angle = an.claim ? `<h3>이 영상의 각도 ${an.format === "list" ? "<span class='small'>목록형</span>" : ""}</h3><div class="fact"><b>${esc(an.claim)}</b>
+      <div>${esc(an.one_line_ko || "")}</div>${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
+    : th.epithet ? `<h3>이 영상의 주제</h3><div class="fact"><b>${esc(th.epithet)}</b>
+      <div>${esc(th.one_line_ko || th.one_line || "")}</div></div>` : "";
+  el.innerHTML = `${angle}
     <h3>시청자가 가져갈 핵심 사실</h3>${facts || `<p class="dim">없음</p>`}
     ${sb.firsts_scope ? `<p class="small dim" style="margin-top:8px">'최초'의 범위: ${esc(sb.firsts_scope)}</p>` : ""}
     <h3>내레이션 <span class="small">${sb.word_count || ""}단어</span></h3>
