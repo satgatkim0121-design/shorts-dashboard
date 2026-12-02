@@ -360,7 +360,7 @@ function viewNew(){
   setBar("새 영상", true);
   app.innerHTML = `<h2>무엇을 다룰까요?</h2>
   <div class="field"><span>주제 (영어 또는 한국어)</span><input type="text" id="topic" placeholder="예) 뉴턴 / 3 Kings Who Died Poor (목록형)"></div>
-  <div class="field"><span>메모 (선택)</span><textarea id="notes" placeholder="비우면 AI가 놀라운 사실 하나를 고릅니다. 원하는 각도가 있으면 적기(예: 뉴턴이 주식 버블로 큰돈을 잃은 일), 꼭 넣을 사실, 피할 표현"></textarea></div>
+  <div class="field"><span>메모 (선택)</span><textarea id="notes" placeholder="비우면 AI가 놀라운 사실 하나를 고릅니다. 원하는 각도가 있으면 적기(예: 뉴턴이 주식 버블로 큰돈을 잃은 일), 꼭 넣을 사실, 피할 표현. 전개를 고르려면: 상승과 배신 / 역전의 여정 / 역설·질문 / 임무·포위 / 만남·한마디 / 일화 한 방"></textarea></div>
   <p class="small dim">만들면 조사·대본·장면 설계가 시작되고, 2~4분 뒤 대본을 검토할 수 있습니다.</p>`;
   dock(`<button class="btn primary" id="go">대본 만들기 시작</button>`);
   $("#go").onclick = async (ev) => {
@@ -528,8 +528,9 @@ function tabScript(){
   const facts = (sb.key_facts || []).map(k => `<div class="fact"><span class="w">${esc(k.when)}</span>${esc(k.fact)}
       <div class="small dim">${k.said_in_scene ? `장면 ${k.said_in_scene}에서 말함` : "⚠ 내레이션에 없음"}</div></div>`).join("");
   const an = sb.angle || {}, th = sb.thesis || {};
-  const angle = an.claim ? `<h3>이 영상의 각도 ${an.format === "list" ? "<span class='small'>목록형</span>" : ""}</h3><div class="fact"><b>${esc(an.claim)}</b>
-      <div>${esc(an.one_line_ko || "")}</div>${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
+  const TPL = {A: "A 상승과 배신", B: "B 역전의 여정", C: "C 역설·질문", D: "D 임무·포위", E: "E 만남·한마디", F: "F 일화 한 방"};
+  const angle = an.claim ? `<h3>이 영상의 각도 ${an.format === "list" ? "<span class='small'>목록형</span>" : ""} ${an.template ? `<span class="small">전개 ${esc(TPL[an.template[0]] || an.template)}</span>` : ""}</h3><div class="fact"><b>${esc(an.claim)}</b>
+      <div>${esc(an.one_line_ko || "")}</div>${an.template_why ? `<div class="small dim">${esc(an.template_why)}</div>` : ""}${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
     : th.epithet ? `<h3>이 영상의 주제</h3><div class="fact"><b>${esc(th.epithet)}</b>
       <div>${esc(th.one_line_ko || th.one_line || "")}</div></div>` : "";
   el.innerHTML = `${angle}
