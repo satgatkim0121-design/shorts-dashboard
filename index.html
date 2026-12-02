@@ -533,7 +533,10 @@ function tabScript(){
       <div>${esc(an.one_line_ko || "")}</div>${an.template_why ? `<div class="small dim">${esc(an.template_why)}</div>` : ""}${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
     : th.epithet ? `<h3>이 영상의 주제</h3><div class="fact"><b>${esc(th.epithet)}</b>
       <div>${esc(th.one_line_ko || th.one_line || "")}</div></div>` : "";
-  el.innerHTML = `${angle}
+  const bc = sb.brief_check || [];
+  const brief = sb.operator_brief ? `<h3>내 메모 반영</h3><div class="fact"><div class="small dim">${esc(sb.operator_brief)}</div>
+      ${bc.map(x => `<div>${x.note_ko ? "⚠" : "✓"} ${esc(x.point)} <span class="small dim">→ ${esc(x.used_in || "반영 안 됨")}</span>${x.note_ko ? `<div class="small">${esc(x.note_ko)}</div>` : ""}</div>`).join("")}</div>` : "";
+  el.innerHTML = `${brief}${angle}
     <h3>시청자가 가져갈 핵심 사실</h3>${facts || `<p class="dim">없음</p>`}
     ${sb.firsts_scope ? `<p class="small dim" style="margin-top:8px">'최초'의 범위: ${esc(sb.firsts_scope)}</p>` : ""}
     <h3>내레이션 <span class="small">${sb.word_count || ""}단어</span></h3>
