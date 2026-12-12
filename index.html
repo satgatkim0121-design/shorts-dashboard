@@ -496,7 +496,8 @@ function renderJob(){
     <div id="tab"></div>`;
   app.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { currentTab = b.dataset.tab; renderJob() });
   app.querySelectorAll(".frame").forEach(b => b.onclick = () => openScene(+b.dataset.scene));
-  const rt = $("#retry"); if (rt && J.lastCmd) rt.onclick = () => send(J.lastCmd.body, "다시 요청했습니다");
+  const rt = $("#retry");      // the first script runs on issue open, so there is no command to repeat
+  if (rt) rt.onclick = () => send(J.lastCmd && J.sb ? J.lastCmd.body : (J.sb ? "/status" : "/script"), "다시 요청했습니다");
   fillThumbs();
   ({script: tabScript, scenes: tabScenes, video: tabVideo, upload: tabUpload, log: tabLog})[tab]();
   for (const [id, v] of Object.entries(drafts)){ const e = document.getElementById(id); if (e && app.contains(e) && !e.value) e.value = v }
