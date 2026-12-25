@@ -573,7 +573,7 @@ function tabScript(){
   const an = sb.angle || {}, th = sb.thesis || {};
   const TPL = {A: "A 상승과 배신", B: "B 역전의 여정", C: "C 역설·질문", D: "D 임무·포위", E: "E 만남·한마디", F: "F 일화 한 방"};
   const angle = an.claim ? `<h3>이 영상의 각도 ${an.format === "list" ? "<span class='small'>목록형</span>" : ""} ${an.template ? `<span class="small">전개 ${esc(TPL[an.template[0]] || an.template)}</span>` : ""}</h3><div class="fact"><b>${esc(an.claim)}</b>
-      <div>${esc(an.one_line_ko || "")}</div>${an.anchor ? `<div class="small dim">핵심 장면: ${esc(an.anchor)}</div>` : ""}${an.timely ? `<div class="small dim">시의성: ${esc(an.timely)}</div>` : ""}${an.template_why ? `<div class="small dim">${esc(an.template_why)}</div>` : ""}${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
+      <div>${esc(an.one_line_ko || "")}</div>${an.anchor ? `<div class="small dim">핵심 장면: ${esc(an.anchor)}</div>` : ""}${an.ending_ko ? `<div class="small dim">결말: ${esc(an.ending_ko)}${/sober/i.test(an.tone || "") ? " (차분한 톤)" : ""}</div>` : ""}${an.timely ? `<div class="small dim">시의성: ${esc(an.timely)}</div>` : ""}${an.template_why ? `<div class="small dim">${esc(an.template_why)}</div>` : ""}${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
     : th.epithet ? `<h3>이 영상의 주제</h3><div class="fact"><b>${esc(th.epithet)}</b>
       <div>${esc(th.one_line_ko || th.one_line || "")}</div></div>` : "";
   const bc = sb.brief_check || [];
