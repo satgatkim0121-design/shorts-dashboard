@@ -259,6 +259,7 @@ async function blobURL(n, path, bust){
   blobCache.set(key, p); return p;
 }
 function marker(body){ const m = /<!-- studio:(\{.*?\}) -->/s.exec(body || ""); try { return m ? JSON.parse(m[1]) : null } catch { return null } }
+function isTopics(i){ return !i.pull_request && /^💡 소재 추천/.test(i.title || "") }
 function isJob(i){ return !i.pull_request && /###\s*주제/.test(i.body || "") }
 function topicOf(i){ const m = /###\s*주제[^\n]*\n+([^\n#]+)/.exec(i.body || ""); return (m ? m[1] : i.title).trim() }
 function stripMd(md){ return (md || "").replace(/<!--.*?-->/gs,"").replace(/<details>.*?<\/details>/gs,"")
@@ -361,6 +362,7 @@ function viewNew(){
   app.innerHTML = `<h2>무엇을 다룰까요?</h2>
   <div class="field"><span>주제 (영어 또는 한국어)</span><input type="text" id="topic" placeholder="예) 뉴턴 / 3 Kings Who Died Poor (목록형)"></div>
   <div class="field"><span>메모 (선택)</span><textarea id="notes" placeholder="비우면 AI가 놀라운 사실 하나를 고릅니다. 원하는 각도가 있으면 적기(예: 뉴턴이 주식 버블로 큰돈을 잃은 일), 꼭 넣을 사실, 피할 표현. 전개를 고르려면: 상승과 배신 / 역전의 여정 / 역설·질문 / 임무·포위 / 만남·한마디 / 일화 한 방"></textarea></div>
+  <div id="ideas"></div>
   <p class="small dim">만들면 조사·대본·장면 설계가 시작되고, 2~4분 뒤 대본을 검토할 수 있습니다.</p>`;
   dock(`<button class="btn primary" id="go">대본 만들기 시작</button>`);
   $("#go").onclick = async (ev) => {
@@ -371,6 +373,46 @@ function viewNew(){
           toast("대본 만들기를 시작했습니다"); location.hash = `#/job/${i.number}` }
     catch(e){ toast("시작 실패: " + e.message.slice(0, 60)); ev.target.disabled = false }
   };
+  loadIdeas();
+}
+
+// topic suggestions: the newest "💡 소재 추천" issue holds them in the bot's status marker
+async function loadIdeas(known){
+  const gen = pollGen, box = $("#ideas"); if (!box) return;
+  const alive = () => gen === pollGen && box.isConnected;
+  const again = (i, ms) => { clearTimeout(pollTimer); pollTimer = setTimeout(() => alive() && loadIdeas(i), ms) };
+  const head = "<h3>소재 추천</h3>";
+  const ask = label => `<button class="btn block" id="askIdeas" style="margin-top:10px">${label}</button>
+    <p class="small dim">최근 뉴스와 다가올 기념일에서 고릅니다. 1~3분 걸리고, 누를 때마다 Claude 사용료가 듭니다. 위 메모 칸에 원하는 방향을 적으면 반영합니다.</p>`;
+  const bindAsk = () => { $("#askIdeas").onclick = async ev => {
+    ev.target.disabled = true;
+    try { const i = await api.createIssue("💡 소재 추천", `### 요청\n\n${$("#notes").value.trim().replace(/^#+/gm, "")}\n`);
+          if (alive()) loadIdeas(i) }
+    catch(e){ toast("요청 실패: " + e.message.slice(0, 60)); ev.target.disabled = false } } };
+  try {
+    const i = known || (await api.issues()).filter(isTopics).sort((a, b) => b.number - a.number)[0];
+    const m = i ? (await api.comments(i.number)).map(c => marker(c.body)).filter(Boolean).pop() : null;
+    if (!alive()) return;
+    const old = i && Date.now() - new Date(i.created_at) > 15 * 60000;
+    if (i && !old && (!m || m.s === "running")){
+      box.innerHTML = head + `<div class="status run"><b><span class="spin"></span> 소재를 찾는 중</b><div class="steps">1~3분 걸립니다</div></div>`;
+      return again(i, 10000);
+    }
+    const list = m?.s === "done" ? m.topics || [] : [];
+    box.innerHTML = head + (m?.s === "failed" ? `<div class="status fail"><b>소재를 찾지 못했습니다</b><div class="err">${esc(m.error || "")}</div></div>` : "")
+      + (list.length ? `<p class="small dim">${ago(i.created_at)} 추천. 누르면 위 칸에 채워집니다.</p>` : "")
+      + list.map((t, k) => `<div class="fact"><b>${esc(t.topic)}</b> · ${esc(t.anchor)}
+          <div class="small">${esc(t.claim)}</div>
+          ${t.timely ? `<div class="small dim">${esc(t.date)} · ${esc(t.timely)}</div>` : ""}
+          <div style="display:flex;gap:12px;align-items:center;margin-top:6px"><button class="btn" data-idea="${k}">이 소재 쓰기</button>
+          ${/^https?:/.test(t.source) ? `<a class="small" href="${esc(t.source)}" target="_blank" rel="noopener noreferrer">출처 보기</a>` : ""}</div></div>`).join("")
+      + ask(list.length ? "새로 추천받기" : "소재 추천 받기");
+    box.querySelectorAll("[data-idea]").forEach(b => b.onclick = () => { const t = list[+b.dataset.idea];
+      $("#topic").value = t.topic;
+      $("#notes").value = [t.notes, "핵심 장면: " + t.anchor].filter(Boolean).join("\n");
+      $("#topic").scrollIntoView({block:"center"}); toast("채웠습니다. 확인하고 시작하세요") });
+    bindAsk();
+  } catch(e){ if (alive()){ if (known) return again(known, 20000); box.innerHTML = head + ask("소재 추천 받기"); bindAsk() } }
 }
 
 /* ───────────── job ───────────── */
@@ -531,7 +573,7 @@ function tabScript(){
   const an = sb.angle || {}, th = sb.thesis || {};
   const TPL = {A: "A 상승과 배신", B: "B 역전의 여정", C: "C 역설·질문", D: "D 임무·포위", E: "E 만남·한마디", F: "F 일화 한 방"};
   const angle = an.claim ? `<h3>이 영상의 각도 ${an.format === "list" ? "<span class='small'>목록형</span>" : ""} ${an.template ? `<span class="small">전개 ${esc(TPL[an.template[0]] || an.template)}</span>` : ""}</h3><div class="fact"><b>${esc(an.claim)}</b>
-      <div>${esc(an.one_line_ko || "")}</div>${an.template_why ? `<div class="small dim">${esc(an.template_why)}</div>` : ""}${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
+      <div>${esc(an.one_line_ko || "")}</div>${an.anchor ? `<div class="small dim">핵심 장면: ${esc(an.anchor)}</div>` : ""}${an.timely ? `<div class="small dim">시의성: ${esc(an.timely)}</div>` : ""}${an.template_why ? `<div class="small dim">${esc(an.template_why)}</div>` : ""}${sb.hook_text ? `<div class="small dim">첫 화면 문구: ${esc(sb.hook_text)}</div>` : ""}</div>`
     : th.epithet ? `<h3>이 영상의 주제</h3><div class="fact"><b>${esc(th.epithet)}</b>
       <div>${esc(th.one_line_ko || th.one_line || "")}</div></div>` : "";
   const bc = sb.brief_check || [];
