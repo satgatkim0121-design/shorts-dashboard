@@ -611,7 +611,7 @@ async function tabVideo(){
   const el = $("#tab");
   el.innerHTML = `<div style="margin-top:14px"><video id="vid" controls playsinline preload="metadata"></video></div>
     <p class="small dim" id="vmeta">${J.st?.length ? `${J.st.length}초` : ""}</p>
-    <h3>음성</h3><textarea id="vTxt" placeholder="예) 더 낮고 느리게, 날짜 앞에서 한 박자 쉬기 (특정 장면만: 4 더 긴장감 있게)"></textarea>
+    <h3>음성</h3><textarea id="vTxt" placeholder="비우면 같은 목소리로 다시 읽습니다. 예) 더 느리게 (특정 장면만: 4 더 느리게). 속도만 조절됩니다"></textarea>
     <button class="btn block" id="vBtn" style="margin-top:8px" ${J.running ? "disabled" : ""}>음성 다시 만들기</button>
     <h3>배경음악</h3><textarea id="mTxt" placeholder="예) 북소리 위주로 더 긴장감 있게, 후반부는 장엄하게"></textarea>
     <button class="btn block" id="mBtn" style="margin-top:8px" ${J.running ? "disabled" : ""}>음악 다시 만들기</button>
